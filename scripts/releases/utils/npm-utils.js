@@ -17,10 +17,29 @@ const {
   isTaggedLatest,
 } = require('./scm-utils');
 const {parseVersion} = require('./version-utils');
+const fs = require('node:fs');
+const path = require('node:path');
 const {spawnSync} = require('node:child_process');
 
-const VALID_NPM_TAG_REGEX = /^[A-Za-z0-9._-]+$/;
+const VALID_NPM_TAG_REGEX = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const VALID_PACKAGE_NAME_REGEX = /^(?:@[a-z0-9._-]+\/)?[a-z0-9._-]+$/i;
+
+function runNpm(args, options) {
+  if (process.platform === 'win32') {
+    const npmCliPath = path.join(
+      path.dirname(process.execPath),
+      'node_modules',
+      'npm',
+      'bin',
+      'npm-cli.js',
+    );
+    if (fs.existsSync(npmCliPath)) {
+      return spawnSync(process.execPath, [npmCliPath, ...args], options);
+    }
+    return spawnSync('npm.cmd', args, {...options, shell: true});
+  }
+  return spawnSync('npm', args, options);
+}
 
 // Get `next` version from npm and +1 on the minor for `main` version
 function getMainVersion() {
@@ -151,8 +170,7 @@ function publishPackage(packagePath, packageOptions, execOptions) {
     args.push('--access', access);
   }
 
-  const npmBin = process.platform === 'win32' ? 'npm.cmd' : 'npm';
-  const result = spawnSync(npmBin, args, {
+  const result = runNpm(args, {
     cwd: packagePath,
     encoding: 'utf8',
     stdio: execOptions?.silent === true ? 'pipe' : 'inherit',
@@ -181,8 +199,7 @@ function getPackageVersionStrByTag(packageName, tag) {
     throw new Error(`Invalid npm tag: ${tag}`);
   }
   const packageSpec = tag != null ? `${packageName}@${tag}` : packageName;
-  const npmBin = process.platform === 'win32' ? 'npm.cmd' : 'npm';
-  const result = spawnSync(npmBin, ['view', packageSpec, 'version'], {
+  const result = runNpm(['view', packageSpec, 'version'], {
     encoding: 'utf8',
     stdio: 'pipe',
   });

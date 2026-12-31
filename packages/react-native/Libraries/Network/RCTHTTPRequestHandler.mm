@@ -157,7 +157,13 @@ RCT_EXPORT_MODULE()
     NSArray<NSHTTPCookie *> *cookies = [[NSHTTPCookieStorage sharedHTTPCookieStorage] cookiesForURL:request.URL];
     nextRequest.allHTTPHeaderFields = [NSHTTPCookie requestHeaderFieldsWithCookies:cookies];
   } else {
-    nextRequest.allHTTPHeaderFields = @{};
+    NSMutableDictionary<NSString *, NSString *> *headers = [nextRequest.allHTTPHeaderFields mutableCopy];
+    for (NSString *key in [headers allKeys]) {
+      if ([key caseInsensitiveCompare:@"Cookie"] == NSOrderedSame) {
+        [headers removeObjectForKey:key];
+      }
+    }
+    nextRequest.allHTTPHeaderFields = headers;
     nextRequest.HTTPShouldHandleCookies = NO;
   }
   completionHandler(nextRequest);

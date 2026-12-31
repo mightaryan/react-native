@@ -19,13 +19,24 @@ import java.io.Closeable
 import java.io.FileNotFoundException
 import java.io.IOException
 import java.io.InputStream
-import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 
 @ReactModule(name = NativeImageStoreAndroidSpec.NAME)
 internal class ImageStoreManager(reactContext: ReactApplicationContext) :
     NativeImageStoreAndroidSpec(reactContext) {
 
-  private val executor = Executors.newSingleThreadExecutor()
+  private val executor =
+      ThreadPoolExecutor(
+              MAX_CONCURRENT_TASKS,
+              MAX_CONCURRENT_TASKS,
+              THREAD_KEEP_ALIVE_SECONDS,
+              TimeUnit.SECONDS,
+              LinkedBlockingQueue(),
+          )
+          .apply { allowCoreThreadTimeOut(true) }
 
   override fun invalidate() {
     super.invalidate()
@@ -40,26 +51,30 @@ internal class ImageStoreManager(reactContext: ReactApplicationContext) :
    * @param error callback to be invoked on error (e.g. file not found, not readable etc.)
    */
   override fun getBase64ForTag(uri: String, success: Callback, error: Callback) {
-    executor.execute {
-      try {
-        val contentResolver = reactApplicationContext.contentResolver
-        val parsedUri = Uri.parse(uri)
-        val inputStream =
-            contentResolver.openInputStream(parsedUri)
-                ?: run {
-                  error.invoke("Could not open input stream for URI")
-                  return@execute
-                }
+    try {
+      executor.execute {
         try {
-          success.invoke(convertInputStreamToBase64OutputStream(inputStream))
-        } catch (e: IOException) {
+          val contentResolver = reactApplicationContext.contentResolver
+          val parsedUri = Uri.parse(uri)
+          val inputStream =
+              contentResolver.openInputStream(parsedUri)
+                  ?: run {
+                    error.invoke("Could not open input stream for URI")
+                    return@execute
+                  }
+          try {
+            success.invoke(convertInputStreamToBase64OutputStream(inputStream))
+          } catch (e: IOException) {
+            error.invoke(e.message)
+          } finally {
+            closeQuietly(inputStream)
+          }
+        } catch (e: FileNotFoundException) {
           error.invoke(e.message)
-        } finally {
-          closeQuietly(inputStream)
         }
-      } catch (e: FileNotFoundException) {
-        error.invoke(e.message)
       }
+    } catch (_: RejectedExecutionException) {
+      error.invoke("ImageStoreManager has been invalidated")
     }
   }
 
@@ -67,6 +82,8 @@ internal class ImageStoreManager(reactContext: ReactApplicationContext) :
     const val NAME: String = NativeImageStoreAndroidSpec.NAME
 
     private const val BUFFER_SIZE = 8_192
+    private const val MAX_CONCURRENT_TASKS = 4
+    private const val THREAD_KEEP_ALIVE_SECONDS = 30L
 
     private fun closeQuietly(closeable: Closeable) {
       try {

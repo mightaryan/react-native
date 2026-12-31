@@ -203,8 +203,38 @@ function isSpecialScheme(protocol: string): boolean {
     protocol === 'http:' ||
     protocol === 'https:' ||
     protocol === 'ws:' ||
-    protocol === 'wss:'
+    protocol === 'wss:' ||
+    protocol === 'ftp:'
   );
+}
+
+function normalizeAbsoluteUrl(rawUrl: string): string {
+  const parsed = parseUrlComponents(rawUrl);
+  if (parsed == null) {
+    throw new TypeError(`Invalid URL: ${rawUrl}`);
+  }
+  if (
+    isSpecialScheme(parsed.protocol) &&
+    (!parsed.validPort || parsed.hostname === '')
+  ) {
+    throw new TypeError(`Invalid URL: ${rawUrl}`);
+  }
+  let normalized = parsed.protocol + rawUrl.slice(parsed.protocol.length);
+  if (parsed.hasAuthority) {
+    const afterProtocol = normalized.slice(parsed.protocol.length + 2);
+    const firstSep = afterProtocol.search(/[/\\?#]/);
+    if (firstSep === -1) {
+      normalized += '/';
+    } else if (
+      afterProtocol[firstSep] === '?' ||
+      afterProtocol[firstSep] === '#'
+    ) {
+      const insertPos = parsed.protocol.length + 2 + firstSep;
+      normalized =
+        normalized.slice(0, insertPos) + '/' + normalized.slice(insertPos);
+    }
+  }
+  return normalized;
 }
 
 export class URL {
@@ -224,22 +254,7 @@ export class URL {
 
   constructor(url: string, base?: string | URL) {
     if (base == null || base === '' || /^[a-zA-Z][a-zA-Z\d+.-]*:/.test(url)) {
-      this._url = url;
-      const parsed = parseUrlComponents(this._url);
-      if (parsed != null && parsed.hasAuthority) {
-        const afterProtocol = this._url.slice(parsed.protocol.length + 2);
-        const firstSep = afterProtocol.search(/[/\\?#]/);
-        if (firstSep === -1) {
-          this._url += '/';
-        } else if (
-          afterProtocol[firstSep] === '?' ||
-          afterProtocol[firstSep] === '#'
-        ) {
-          const insertPos = parsed.protocol.length + 2 + firstSep;
-          this._url =
-            this._url.slice(0, insertPos) + '/' + this._url.slice(insertPos);
-        }
-      }
+      this._url = normalizeAbsoluteUrl(url);
       return;
     }
 
@@ -250,7 +265,7 @@ export class URL {
     }
 
     if (url.startsWith('//')) {
-      this._url = `${parsedBase.protocol}${url}`;
+      this._url = normalizeAbsoluteUrl(`${parsedBase.protocol}${url}`);
       return;
     }
 

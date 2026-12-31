@@ -118,7 +118,7 @@ async function publishUpdatedPackages() {
   console.log('Done ✅');
 }
 
-const VALID_NPM_TAG_REGEX = /^[A-Za-z0-9._-]+$/;
+const VALID_NPM_TAG_REGEX = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
 /** @type {(msg: string) => Array<string>} */
 function getTagsFromCommitMessage(msg) {

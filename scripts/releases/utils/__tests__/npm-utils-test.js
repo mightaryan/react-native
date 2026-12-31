@@ -8,6 +8,9 @@
  * @format
  */
 
+const fs = require('node:fs');
+const path = require('node:path');
+
 const spawnSyncMock = jest.fn();
 const getCurrentCommitMock = jest.fn();
 const exitIfNotOnGitMock = jest.fn();
@@ -23,6 +26,36 @@ jest.mock('./../scm-utils', () => ({
 
 const {getNpmInfo, publishPackage} = require('../npm-utils');
 
+function expectNpmSpawn(expectedArgs, expectedOptions) {
+  if (process.platform === 'win32') {
+    const npmCliPath = path.join(
+      path.dirname(process.execPath),
+      'node_modules',
+      'npm',
+      'bin',
+      'npm-cli.js',
+    );
+    if (fs.existsSync(npmCliPath)) {
+      expect(spawnSyncMock).toHaveBeenCalledWith(
+        process.execPath,
+        [npmCliPath, ...expectedArgs],
+        expectedOptions,
+      );
+      return;
+    }
+    expect(spawnSyncMock).toHaveBeenCalledWith('npm.cmd', expectedArgs, {
+      ...expectedOptions,
+      shell: true,
+    });
+    return;
+  }
+  expect(spawnSyncMock).toHaveBeenCalledWith(
+    'npm',
+    expectedArgs,
+    expectedOptions,
+  );
+}
+
 describe('npm-utils', () => {
   beforeEach(() => {
     jest.resetModules();
@@ -37,61 +70,48 @@ describe('npm-utils', () => {
         {tags: ['latest']},
         {silent: true, cwd: 'i/expect/this/to/be/overriden'},
       );
-      expect(spawnSyncMock).toHaveBeenCalledWith(
-        process.platform === 'win32' ? 'npm.cmd' : 'npm',
-        ['publish', '--tag', 'latest'],
-        {
-          cwd: 'path/to/my-package',
-          encoding: 'utf8',
-          stdio: 'pipe',
-        },
-      );
+      expectNpmSpawn(['publish', '--tag', 'latest'], {
+        cwd: 'path/to/my-package',
+        encoding: 'utf8',
+        stdio: 'pipe',
+      });
     });
 
     it('should run publish command when no execOptions', () => {
       publishPackage('path/to/my-package', {tags: ['latest']});
-      expect(spawnSyncMock).toHaveBeenCalledWith(
-        process.platform === 'win32' ? 'npm.cmd' : 'npm',
-        ['publish', '--tag', 'latest'],
-        {
-          cwd: 'path/to/my-package',
-          encoding: 'utf8',
-          stdio: 'inherit',
-        },
-      );
+      expectNpmSpawn(['publish', '--tag', 'latest'], {
+        cwd: 'path/to/my-package',
+        encoding: 'utf8',
+        stdio: 'inherit',
+      });
     });
 
     it('should handle multiple tags', () => {
       publishPackage('path/to/my-package', {
         tags: ['next', '0.72-stable'],
       });
-      expect(spawnSyncMock).toHaveBeenCalledWith(
-        process.platform === 'win32' ? 'npm.cmd' : 'npm',
-        ['publish', '--tag', 'next', '--tag', '0.72-stable'],
-        {
-          cwd: 'path/to/my-package',
-          encoding: 'utf8',
-          stdio: 'inherit',
-        },
-      );
+      expectNpmSpawn(['publish', '--tag', 'next', '--tag', '0.72-stable'], {
+        cwd: 'path/to/my-package',
+        encoding: 'utf8',
+        stdio: 'inherit',
+      });
     });
 
     it('should handle -no-tag', () => {
       publishPackage('path/to/my-package', {tags: ['--no-tag']});
-      expect(spawnSyncMock).toHaveBeenCalledWith(
-        process.platform === 'win32' ? 'npm.cmd' : 'npm',
-        ['publish', '--no-tag'],
-        {
-          cwd: 'path/to/my-package',
-          encoding: 'utf8',
-          stdio: 'inherit',
-        },
-      );
+      expectNpmSpawn(['publish', '--no-tag'], {
+        cwd: 'path/to/my-package',
+        encoding: 'utf8',
+        stdio: 'inherit',
+      });
     });
 
     it('should reject invalid tags', () => {
       expect(() =>
         publishPackage('path/to/my-package', {tags: ['next;id']}),
+      ).toThrow('Invalid npm tag');
+      expect(() =>
+        publishPackage('path/to/my-package', {tags: ['--dry-run']}),
       ).toThrow('Invalid npm tag');
       expect(spawnSyncMock).not.toHaveBeenCalled();
     });
